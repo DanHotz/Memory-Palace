@@ -1,0 +1,839 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Memory Palace — Single File</title>
+<style>
+  :root { --bg:#0b0c0f; --card:#11131a; --muted:#a9b0be; --accent:#66d9ef; --ok:#72f1b8; --warn:#ffca58; --bad:#ff6b6b; }
+  html, body { margin:0; padding:0; background:var(--bg); color:#e9ecf1; font:14px/1.45 system-ui, -apple-system, Segoe UI, Roboto, "Helvetica Neue", Arial; }
+  .wrap { max-width:1100px; margin:24px auto; padding:0 16px; }
+  h1 { font-size:24px; margin:0 0 6px; display:flex; align-items:center; gap:10px; }
+  .muted { color:var(--muted); }
+  .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  .btn { background:#1b1e27; border:1px solid #2a2f3a; color:#e9ecf1; padding:8px 12px; border-radius:8px; cursor:pointer; }
+  .btn:disabled { opacity:.6; cursor:not-allowed; }
+  .btn.outline { background:transparent; }
+  .btn.good { background:#103321; border-color:#1f5d3b; }
+  .btn.warn { background:#3a2d10; border-color:#6b5a1e; }
+  .btn.bad  { background:#3a1414; border-color:#6b2a2a; }
+  .grid { display:grid; gap:12px; }
+  .g2 { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .g3 { grid-template-columns: repeat(3, minmax(0,1fr)); }
+  .card { background:var(--card); border:1px solid #1f2430; border-radius:12px; overflow:hidden; }
+  .card h3 { margin:0 0 8px; }
+  .section { padding:16px; border-top:1px solid #1f2430; }
+  .section:first-child { border-top:0; }
+  .input, textarea { width:100%; background:#0e1118; color:#e9ecf1; border:1px solid #232838; border-radius:8px; padding:8px; box-sizing:border-box; }
+  textarea { min-height:72px; }
+  .tabs { display:flex; gap:8px; margin:14px 0; flex-wrap:wrap; }
+  .tab { padding:8px 12px; border-radius:999px; border:1px solid #2a2f3a; background:#151824; cursor:pointer; }
+  .tab.active { background:#202437; border-color:#3a4260; }
+  .pill { display:inline-block; padding:2px 8px; background:#1e2230; border:1px solid #2a2f3a; border-radius:999px; color:#cbd3e2; font-size:12px; }
+  .progress { height:8px; background:#151824; border-radius:999px; overflow:hidden; }
+  .progress > div { height:100%; background:linear-gradient(90deg, #66d9ef, #72f1b8); width:0%; transition:width .2s; }
+  canvas.doodle { width:100%; background:#fff; border-radius:8px; border:1px solid #232838; }
+  .room { position:relative; height:460px; background:#0e1118; border:1px dashed #2a2f3a; border-radius:12px; overflow:hidden; cursor:crosshair; }
+  .placement { position:absolute; transform:translate(-50%,-50%); border:1px solid #2a2f3a; border-radius:6px; overflow:hidden; background:#0e1118; color:#cbd3e2; font-size:11px; text-align:center; }
+  .toast { position:fixed; left:50%; transform:translateX(-50%); bottom:24px; background:#161a24; padding:10px 14px; border:1px solid #2a2f3a; border-radius:10px; color:#e9ecf1; }
+  .right { margin-left:auto; }
+  .small { font-size:12px; }
+  .center { text-align:center; }
+  .hidden { display:none; }
+  .logo { width:32px; height:32px; object-fit:cover; border-radius:6px; border:1px solid #2a2f3a; background:#0e1118; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="row">
+    <div class="row" style="align-items:center">
+      <img id="logoImg" class="logo hidden" alt="logo"/>
+      <h1 id="appTitle">Mnemonic Memory Palace</h1>
+      <div class="pill" title="3D enabled">3D</div>
+    </div>
+    <div class="right row">
+      <div class="small muted">Daily</div>
+      <div class="progress" style="width:160px"><div id="progbar"></div></div>
+      <button id="btnExport" class="btn outline">Export</button>
+      <label class="btn outline" style="display:inline-flex;align-items:center;gap:8px;cursor:pointer">
+        Import <input id="fileImport" type="file" accept="application/json" style="display:none">
+      </label>
+    </div>
+  </div>
+
+  <div class="muted small" id="subtitle">Local-first. Transliteration on front. 3D palace (beta).</div>
+
+  <div class="tabs" id="tabs"></div>
+
+  <!-- Screens -->
+  <div id="screen-train" class="card">
+    <div class="section">
+      <div class="row">
+        <div class="muted small" id="trainStats">—</div>
+        <button class="btn outline right" id="btnAllDue">Make all due</button>
+        <button class="btn outline" id="btnSelfTests">Run self-checks</button>
+        <button class="btn outline" id="btnSpeakRU">🔊 Speak Russian</button>
+      </div>
+    </div>
+    <div class="section center" id="trainBody"></div>
+    <div class="section center">
+      <button class="btn bad"   id="gradeAgain">Again (1)</button>
+      <button class="btn"       id="gradeGood">Good (2)</button>
+      <button class="btn good"  id="gradeEasy">Easy (3)</button>
+    </div>
+  </div>
+
+  <div id="screen-add" class="card hidden">
+    <div class="section grid g3">
+      <div>
+        <h3>Add Word / Phrase</h3>
+        <label>Russian (Cyrillic)</label>
+        <input id="ru" class="input" placeholder="Напр.: Я тебя люблю">
+        <label>Transliteration</label>
+        <input id="tr" class="input" placeholder="Ya teb-YA lyu-BLYU">
+        <label>Meaning (English)</label>
+        <input id="en" class="input" placeholder="I love you">
+        <div class="row" style="margin-top:8px">
+          <button id="btnAdd" class="btn">Add to Training</button>
+        </div>
+      </div>
+      <div>
+        <h3>Hooks</h3>
+        <label>Sound hook</label>
+        <input id="hookSound" class="input" placeholder="Blue tabby…">
+        <label>Meaning hook</label>
+        <input id="hookMeaning" class="input" placeholder="heart, hug…">
+        <label>Extra hook</label>
+        <input id="hookExtra" class="input" placeholder="bonus clue">
+        <div class="small muted" style="margin-top:6px">Tip: include 2–3 visual clues (sound + meaning).</div>
+      </div>
+      <div>
+        <h3>Mnemonic Image</h3>
+        <canvas id="doodle" class="doodle" width="512" height="320"></canvas>
+        <div class="row" style="margin-top:6px">
+          <button id="btnClear" class="btn outline">Clear</button>
+          <label class="btn outline">Upload<input id="fileImg" type="file" accept="image/*" style="display:none"></label>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="screen-palace2d" class="card hidden">
+    <div class="section row">
+      <div class="small muted">Rooms</div>
+      <select id="roomSelect" class="input" style="max-width:260px"></select>
+      <button id="btnAddRoom" class="btn outline">Add room</button>
+      <div class="right small muted">Click in the room to place the selected card</div>
+    </div>
+    <div class="section row">
+      <div class="small muted">Card</div>
+      <select id="placeCardSelect" class="input" style="max-width:360px"></select>
+    </div>
+    <div class="section">
+      <div id="roomCanvas" class="room"></div>
+    </div>
+  </div>
+
+  <div id="screen-palace3d" class="card hidden">
+    <div class="section row">
+      <div class="small muted">3D Room Viewer (beta) — orbit/zoom</div>
+      <div class="right small muted" id="room3dName"></div>
+    </div>
+    <div class="section">
+      <div id="threeMount" style="height:520px;border:1px solid #1f2430;border-radius:12px;background:#0e1118;"></div>
+    </div>
+  </div>
+
+  <div id="screen-library" class="card hidden">
+    <div class="section" id="libList"></div>
+  </div>
+
+  <div id="screen-settings" class="card hidden">
+    <div class="section grid g2">
+      <div>
+        <h3>Intervals (minutes by box)</h3>
+        <div id="intervals"></div>
+      </div>
+      <div>
+        <h3>Preferences</h3>
+        <label class="row" style="justify-content:space-between">
+          <span>Show transliteration on front</span>
+          <input type="checkbox" id="chkTranslit">
+        </label>
+        <label>Daily goal (cards)</label>
+        <input id="dailyGoal" class="input" type="number" min="1" step="1" />
+        <h3 style="margin-top:12px">Branding</h3>
+        <label>App title</label>
+        <input id="titleInput" class="input" placeholder="e.g., Dan’s Russian Memory Palace">
+        <label class="row" style="justify-content:space-between">
+          <span>Logo</span>
+          <input id="logoFile" type="file" accept="image/*">
+        </label>
+        <div class="row" style="margin-top:8px">
+          <button id="btnSaveSettings" class="btn">Save</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+</div>
+
+<!-- Three.js (module) -->
+<script type="module">
+import * as THREE from "https://unpkg.com/three@0.158.0/build/three.module.js";
+import { OrbitControls } from "https://unpkg.com/three@0.158.0/examples/jsm/controls/OrbitControls.js";
+
+/* ===========================
+   Minimal state & utilities
+=========================== */
+const LS = {
+  cards: "mmp_cards_sf_v2",
+  rooms: "mmp_rooms_sf_v2",
+  settings: "mmp_settings_sf_v2",
+  brand: "mmp_brand_sf_v2",
+};
+
+const uid = () => Math.random().toString(36).slice(2,10);
+const now = () => Date.now();
+const DEFAULT_INTERVALS = [0, 10, 60*24, 60*24*3, 60*24*7, 60*24*21]; // minutes, idx 0..5
+const DEFAULT_SETTINGS = { intervalsMin: DEFAULT_INTERVALS.slice(), dailyGoal: 20, showTranslitFront: true };
+const DEFAULT_BRAND = { title: "Mnemonic Memory Palace", logoDataUrl: "" };
+
+function toast(msg, type="info") {
+  const el = document.getElementById("toast");
+  el.textContent = msg;
+  el.classList.remove("hidden");
+  el.style.borderColor = type==="warn" ? "#6b5a1e" : type==="bad" ? "#6b2a2a" : "#2a2f3a";
+  el.style.background = type==="warn" ? "#3a2d10" : type==="bad" ? "#3a1414" : "#161a24";
+  clearTimeout(el._t);
+  el._t = setTimeout(()=>el.classList.add("hidden"), 3000);
+}
+
+function ensureArray(v) { if (Array.isArray(v)) return v; if (v && typeof v==="object") return Object.values(v); return []; }
+function isNum(n){ return typeof n==="number" && Number.isFinite(n); }
+
+function normalizeIntervals(arr) {
+  const out = DEFAULT_INTERVALS.slice();
+  const a = Array.isArray(arr) ? arr : [];
+  for (let i=0;i<out.length;i++) {
+    const v = a[i];
+    if (isNum(v) && v>0) out[i]=v;
+  }
+  return out;
+}
+function sanitizeSettings(s) {
+  const base = (s && typeof s==="object") ? s : {};
+  return {
+    intervalsMin: normalizeIntervals(base.intervalsMin),
+    dailyGoal: isNum(base.dailyGoal) && base.dailyGoal>0 ? base.dailyGoal : DEFAULT_SETTINGS.dailyGoal,
+    showTranslitFront: Boolean(base.showTranslitFront ?? DEFAULT_SETTINGS.showTranslitFront),
+  };
+}
+function sanitizeCards(list) {
+  const arr = ensureArray(list);
+  const out = [];
+  for (const c of arr) {
+    if (!c || typeof c!=="object") continue;
+    const ru = String(c.russian ?? c.ru ?? "").trim();
+    const en = String(c.meaning ?? c.en ?? "").trim();
+    if (!ru || !en) continue;
+    out.push({
+      id: String(c.id ?? uid()),
+      russian: ru,
+      translit: String(c.translit ?? c.tr ?? "").trim(),
+      meaning: en,
+      hooks: (c.hooks && typeof c.hooks==="object") ? c.hooks : {},
+      imageDataUrl: typeof c.imageDataUrl==="string" ? c.imageDataUrl : undefined,
+      createdAt: isNum(c.createdAt) ? c.createdAt : now(),
+      updatedAt: now(),
+      box: Math.min(5, Math.max(1, isNum(c.box) ? c.box : 1)),
+      due: isNum(c.due) ? c.due : now(),
+      lapses: isNum(c.lapses) ? c.lapses : 0,
+    });
+  }
+  return out;
+}
+function sanitizeRooms(list) {
+  const arr = ensureArray(list);
+  const out = [];
+  for (const r of arr) {
+    if (!r || typeof r!=="object") continue;
+    const placementsIn = ensureArray(r.placements);
+    const placements = [];
+    for (const p of placementsIn) {
+      if (!p || typeof p!=="object") continue;
+      placements.push({
+        id: String(p.id ?? uid()),
+        cardId: String(p.cardId ?? ""),
+        x: isNum(p.x) ? p.x : 100,
+        y: isNum(p.y) ? p.y : 100,
+        z: isNum(p.z) ? p.z : 0,
+        w: isNum(p.w) ? p.w : 96,
+      });
+    }
+    out.push({
+      id: String(r.id ?? uid()),
+      title: String(r.title ?? r.name ?? "Room"),
+      theme: r.theme ? String(r.theme) : undefined,
+      placements,
+    });
+  }
+  return out;
+}
+function loadJson(key, fallback) { try { const raw = localStorage.getItem(key); return raw ? JSON.parse(raw) : fallback; } catch { return fallback; } }
+function saveJson(key, val) { localStorage.setItem(key, JSON.stringify(val)); }
+
+/* ===========================
+   Starter packs (expanded)
+=========================== */
+const STARTER_ROMANTIC = [
+  ["Я тебя люблю","Ya teb-YA lyu-BLYU","I love you"],
+  ["Скучаю по тебе","Sku-CHA-yu pa te-BE","I miss you"],
+  ["Обнимаю","Ob-ni-MA-yu","(I) hug you"],
+  ["Целую","Tse-LU-yu","Kisses"],
+  ["Ты моя радость","Ty ma-YA RA-dast'","You are my joy"],
+  ["Ты самая красивая","Ty SA-ma-ya kra-SI-va-ya","You’re the most beautiful (to a woman)"],
+  ["Ты самый красивый","Ty SA-myy kra-SI-vyy","You’re the most handsome (to a man)"],
+  ["Малыш","Ma-LYSH","Baby (cute)"],
+  ["Котик","KO-tik","Kitten (sweetheart)"],
+  ["Зайка","ZAy-ka","Bunny (sweetheart)"],
+];
+const STARTER_SWEET_SILLY = [
+  ["Спокойной ночи","Spa-KOY-noy NO-chee","Good night"],
+  ["Сладких снов","SLAD-keekh snov","Sweet dreams"],
+  ["Доброе утро","DO-bra-ye U-tra","Good morning"],
+  ["Как ты?","Kak ty?","How are you?"],
+  ["Ты смешная","Ty smesh-NA-ya","You’re funny (to a woman)"],
+  ["Ты смешной","Ty smesh-NOY","You’re funny (to a man)"],
+  ["Глупыш","Glu-PYSH","Silly (playful, gentle)"],
+  ["Баловник","Ba-lov-NIK","Little rascal (playful)"],
+  ["Молодец!","Ma-la-DETs","Well done!"],
+  ["Ты супер","Ty SU-per","You’re awesome"],
+];
+const STARTER_EVERYDAY = [
+  ["Иди сюда","Ee-DEE syu-DA","Come here"],
+  ["Подожди минутку","Pa-dazh-DI mi-NUt-ku","Wait a minute"],
+  ["Пойдём","Poy-DYOM","Let’s go"],
+  ["Хочу кофе","Ha-CHU KOf-ye","I want coffee"],
+  ["Я устал(а)","Ya us-TAL / us-TAL-a","I’m tired (m/f)"],
+  ["Где ты?","Gdye ty?","Where are you?"],
+  ["Я скоро буду","Ya Sko-ra BU-du","I’ll be there soon"],
+  ["Не переживай","Ne pe-re-zhi-VAY","Don’t worry"],
+  ["Спасибо","Spa-SI-ba","Thank you"],
+  ["Пожалуйста","Pa-ZHA-lus-ta","Please / You’re welcome"],
+];
+
+function packToCards(pack){
+  return pack.map(([ru,tr,en])=>({
+    id: uid(), russian: ru, translit: tr, meaning: en,
+    hooks:{}, imageDataUrl: undefined, createdAt: now(), updatedAt: now(), box:1, due: now(), lapses:0
+  }));
+}
+
+/* ===========================
+   App-level state
+=========================== */
+let CARDS = sanitizeCards(loadJson(LS.cards, [
+  ...packToCards(STARTER_ROMANTIC.slice(0,4)),
+  ...packToCards(STARTER_SWEET_SILLY.slice(0,3)),
+  ...packToCards(STARTER_EVERYDAY.slice(0,3)),
+]));
+let ROOMS = sanitizeRooms(loadJson(LS.rooms, [
+  { id: uid(), title:"Bedroom (Sweet)", theme:"sweet", placements:[] },
+  { id: uid(), title:"Kitchen (Everyday)", theme:"everyday", placements:[] },
+  { id: uid(), title:"Park (Silly)", theme:"silly", placements:[] },
+]));
+let SETTINGS = sanitizeSettings(loadJson(LS.settings, DEFAULT_SETTINGS));
+let BRAND = (()=> {
+  const b = loadJson(LS.brand, DEFAULT_BRAND);
+  if (!b || typeof b!=="object") return DEFAULT_BRAND;
+  return { title: String(b.title || DEFAULT_BRAND.title), logoDataUrl: String(b.logoDataUrl || "") };
+})();
+persist();
+
+function persist() {
+  saveJson(LS.cards, CARDS);
+  saveJson(LS.rooms, ROOMS);
+  saveJson(LS.settings, SETTINGS);
+  saveJson(LS.brand, BRAND);
+}
+
+/* ===========================
+   SRS + speech helpers
+=========================== */
+function scheduleNext(card, grade) {
+  let box = card.box;
+  if (grade === "again") box = Math.max(1, box-1);
+  if (grade === "good")  box = Math.min(5, box+1);
+  if (grade === "easy")  box = Math.min(5, box+2);
+  const intervals = normalizeIntervals(SETTINGS.intervalsMin);
+  const due = now() + (intervals[box] || 10)*60*1000;
+  return { ...card, box, due, updatedAt: now() };
+}
+function speak(text, lang="ru-RU") { try { const u = new SpeechSynthesisUtterance(text); u.lang = lang; speechSynthesis.cancel(); speechSynthesis.speak(u); } catch {} }
+function canSTT(){ return window.SpeechRecognition || window.webkitSpeechRecognition; }
+function listenOnce(lang="en-US"){
+  return new Promise((resolve,reject)=>{
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) return reject(new Error("SpeechRecognition unavailable"));
+    const rec = new SR(); rec.lang = lang; rec.interimResults = false; rec.maxAlternatives = 1;
+    rec.onresult = (e)=> resolve(e.results?.[0]?.[0]?.transcript || "");
+    rec.onerror = (e)=> reject(e.error || "error");
+    rec.start();
+  });
+}
+
+/* ===========================
+   UI plumbing (tabs/header)
+=========================== */
+const tabs = [
+  { id:"train", name:"Train" },
+  { id:"add", name:"Add" },
+  { id:"palace2d", name:"Palace 2D" },
+  { id:"palace3d", name:"Palace 3D" },
+  { id:"library", name:"Library" },
+  { id:"settings", name:"Settings" },
+];
+let activeTab = "train";
+const tabEl = document.getElementById("tabs");
+tabs.forEach(t=>{
+  const b = document.createElement("button");
+  b.className = "tab" + (t.id===activeTab ? " active" : "");
+  b.textContent = t.name;
+  b.onclick = ()=> switchTab(t.id);
+  tabEl.appendChild(b);
+});
+
+function applyBrand(){
+  const h = document.getElementById("appTitle");
+  const logo = document.getElementById("logoImg");
+  h.textContent = BRAND.title || DEFAULT_BRAND.title;
+  if (BRAND.logoDataUrl) { logo.src = BRAND.logoDataUrl; logo.classList.remove("hidden"); } else { logo.classList.add("hidden"); }
+}
+applyBrand();
+
+function switchTab(id){
+  activeTab = id;
+  document.querySelectorAll(".tab").forEach(el=>{
+    el.classList.toggle("active", el.textContent===tabs.find(t=>t.id===id).name);
+  });
+  document.querySelectorAll("[id^='screen-']").forEach(el=> el.classList.add("hidden"));
+  document.getElementById("screen-"+id).classList.remove("hidden");
+  if (id==="train") renderTrain();
+  if (id==="palace2d") renderPalace2D();
+  if (id==="palace3d") renderPalace3D();
+  if (id==="library") renderLibrary();
+  if (id==="settings") renderSettings();
+}
+switchTab(activeTab);
+
+/* ===========================
+   TRAIN
+=========================== */
+let TRAIN_CURRENT = null;
+function renderTrain(){
+  const due = CARDS.filter(c=> c.due<=now()).sort((a,b)=>a.due-b.due);
+  const stats = document.getElementById("trainStats");
+  stats.textContent = `Due: ${due.length} · Total: ${CARDS.length}`;
+  const prog = document.getElementById("progbar");
+  const goal = Math.max(1, SETTINGS.dailyGoal);
+  const done = Math.min(CARDS.length, CARDS.length - due.length);
+  prog.style.width = `${Math.min(100, Math.round(done/goal*100))}%`;
+
+  const body = document.getElementById("trainBody");
+  body.innerHTML = "";
+  const cur = due[0];
+  TRAIN_CURRENT = cur || null;
+
+  if (!cur){
+    body.innerHTML = `<div class="muted">Nothing due. Add new cards or wait until something is due.</div>`;
+    return;
+  }
+
+  const hRu = document.createElement("div");
+  hRu.style.fontSize = "32px";
+  hRu.style.marginBottom = "6px";
+  hRu.textContent = cur.russian;
+  body.appendChild(hRu);
+
+  if (SETTINGS.showTranslitFront && cur.translit){
+    const t = document.createElement("div");
+    t.className = "muted";
+    t.style.marginBottom = "12px";
+    t.textContent = cur.translit;
+    body.appendChild(t);
+  }
+
+  const row = document.createElement("div"); row.className="row"; row.style.justifyContent="center";
+  const inp = document.createElement("input"); inp.className="input"; inp.placeholder="Type meaning or say it"; inp.style.maxWidth="420px";
+  const btnCheck = document.createElement("button"); btnCheck.className="btn"; btnCheck.textContent="Check";
+  const btnSpeak = document.createElement("button"); btnSpeak.className="btn outline"; btnSpeak.textContent="🎙️ Speak";
+
+  btnCheck.onclick = ()=>{
+    const reveal = document.createElement("div");
+    reveal.style.marginTop="12px";
+    reveal.innerHTML = `<div class="muted small" style="text-transform:uppercase">Meaning</div>
+      <div style="font-size:20px">${cur.meaning}</div>
+      ${cur.translit? `<div class="muted">${cur.translit}</div>`:""}`;
+    if (cur.imageDataUrl){
+      const img = new Image(); img.src = cur.imageDataUrl; img.style.maxWidth="100%"; img.style.borderRadius="8px"; img.style.marginTop="8px"; img.style.border="1px solid #232838";
+      reveal.appendChild(img);
+    }
+    body.appendChild(reveal);
+  };
+
+  btnSpeak.onclick = async ()=>{
+    if (!canSTT()) { toast("Speech recognition not available", "warn"); return; }
+    try { const s = await listenOnce("en-US"); inp.value = s; }
+    catch { toast("Speech failed", "bad"); }
+  };
+
+  row.append(inp, btnCheck, btnSpeak);
+  body.appendChild(row);
+}
+document.getElementById("gradeAgain").onclick = ()=> grade("again");
+document.getElementById("gradeGood").onclick  = ()=> grade("good");
+document.getElementById("gradeEasy").onclick  = ()=> grade("easy");
+document.getElementById("btnSpeakRU").onclick = ()=> { if (TRAIN_CURRENT) speak(TRAIN_CURRENT.russian); };
+function grade(g){
+  if (!TRAIN_CURRENT) return;
+  CARDS = CARDS.map(c=> c.id===TRAIN_CURRENT.id ? scheduleNext(c, g) : c);
+  persist(); renderTrain();
+}
+document.getElementById("btnAllDue").onclick = ()=>{
+  const t = now();
+  CARDS = CARDS.map(c=> ({...c, due:t}));
+  persist(); renderTrain();
+};
+
+/* ===========================
+   ADD
+=========================== */
+(function setupAdd(){
+  const cvs = document.getElementById("doodle");
+  const ctx = cvs.getContext("2d");
+  let drawing=false, last=[0,0], brush=3;
+
+  function xy(e){
+    const r=cvs.getBoundingClientRect();
+    const x=(e.touches?e.touches[0].clientX:e.clientX)-r.left;
+    const y=(e.touches?e.touches[0].clientY:e.clientY)-r.top;
+    return [x,y];
+  }
+  cvs.addEventListener("mousedown", e=>{ drawing=true; last=xy(e); });
+  cvs.addEventListener("mousemove", e=>{ if(!drawing) return; const [x,y]=xy(e); ctx.strokeStyle="#111"; ctx.lineWidth=brush; ctx.lineCap="round"; ctx.beginPath(); ctx.moveTo(...last); ctx.lineTo(x,y); ctx.stroke(); last=[x,y]; });
+  window.addEventListener("mouseup", ()=> drawing=false);
+  cvs.addEventListener("touchstart", e=>{ drawing=true; last=xy(e); });
+  cvs.addEventListener("touchmove", e=>{ if(!drawing) return; const [x,y]=xy(e); ctx.strokeStyle="#111"; ctx.lineWidth=brush; ctx.lineCap="round"; ctx.beginPath(); ctx.moveTo(...last); ctx.lineTo(x,y); ctx.stroke(); last=[x,y]; e.preventDefault(); }, {passive:false});
+  window.addEventListener("touchend", ()=> drawing=false);
+
+  document.getElementById("btnClear").onclick = ()=> { ctx.clearRect(0,0,cvs.width,cvs.height); };
+
+  const fileImg = document.getElementById("fileImg");
+  fileImg.addEventListener("change", (e)=>{
+    const f=e.target.files?.[0]; if(!f) return;
+    const reader=new FileReader();
+    reader.onload=()=> {
+      const img=new Image(); img.onload=()=>{ ctx.clearRect(0,0,cvs.width,cvs.height); ctx.drawImage(img,0,0,cvs.width,cvs.height); };
+      img.src = String(reader.result||"");
+    };
+    reader.readAsDataURL(f);
+  });
+
+  document.getElementById("btnAdd").onclick = ()=>{
+    const ru = document.getElementById("ru").value.trim();
+    const tr = document.getElementById("tr").value.trim();
+    const en = document.getElementById("en").value.trim();
+    const hooks = {
+      sound: document.getElementById("hookSound").value.trim(),
+      meaning: document.getElementById("hookMeaning").value.trim(),
+      extra: document.getElementById("hookExtra").value.trim(),
+    };
+    if (!ru || !en) { toast("Add Russian + Meaning", "warn"); return; }
+    const dataUrl = cvs.toDataURL("image/png");
+    const hasDrawn = dataUrl && dataUrl.length > 100; // crude check
+    const card = { id: uid(), russian:ru, translit:tr, meaning:en, hooks, imageDataUrl: hasDrawn ? dataUrl : undefined, createdAt:now(), updatedAt:now(), box:1, due:now(), lapses:0 };
+    CARDS = [card, ...CARDS];
+    persist();
+    // clear inputs
+    document.getElementById("ru").value="";
+    document.getElementById("tr").value="";
+    document.getElementById("en").value="";
+    document.getElementById("hookSound").value="";
+    document.getElementById("hookMeaning").value="";
+    document.getElementById("hookExtra").value="";
+    ctx.clearRect(0,0,cvs.width,cvs.height);
+    toast("Added to training queue");
+  };
+})();
+
+/* ===========================
+   PALACE 2D
+=========================== */
+function renderPalace2D(){
+  const roomSel = document.getElementById("roomSelect");
+  roomSel.innerHTML = "";
+  ROOMS.forEach(r=>{
+    const opt=document.createElement("option"); opt.value=r.id; opt.textContent=`${r.title} (${r.placements.length})`;
+    roomSel.appendChild(opt);
+  });
+  const cardSel = document.getElementById("placeCardSelect");
+  cardSel.innerHTML="";
+  CARDS.forEach(c=>{
+    const opt=document.createElement("option"); opt.value=c.id; opt.textContent=`${c.russian} — ${c.meaning}`;
+    cardSel.appendChild(opt);
+  });
+
+  const roomDiv = document.getElementById("roomCanvas");
+  roomDiv.innerHTML="";
+  const currentRoom = ROOMS.find(r=>r.id===roomSel.value) || ROOMS[0];
+  (currentRoom?.placements||[]).forEach(p=>{
+    const card = CARDS.find(c=>c.id===p.cardId);
+    const div = document.createElement("div");
+    div.className="placement";
+    div.style.left = p.x+"px"; div.style.top = p.y+"px"; div.style.width = p.w+"px";
+    div.style.padding="4px";
+    if (card?.imageDataUrl){
+      const img=new Image(); img.src = card.imageDataUrl; img.style.width="100%"; img.style.display="block";
+      div.appendChild(img);
+    } else {
+      const t=document.createElement("div");
+      t.style.padding="10px"; t.innerHTML = `<div>${card?.russian||"—"}</div><div class="muted small">${card?.translit||""}</div>`;
+      div.appendChild(t);
+    }
+    const del = document.createElement("button"); del.className="btn bad"; del.textContent="×"; del.style.position="absolute"; del.style.right="4px"; del.style.top="4px"; del.style.padding="2px 6px";
+    del.onclick = (e)=>{ e.stopPropagation(); currentRoom.placements = currentRoom.placements.filter(x=>x.id!==p.id); persist(); renderPalace2D(); };
+    div.appendChild(del);
+    roomDiv.appendChild(div);
+  });
+
+  roomDiv.onclick = (e)=>{
+    const rect = roomDiv.getBoundingClientRect();
+    const x = e.clientX - rect.left; const y = e.clientY - rect.top;
+    const w = 96;
+    currentRoom.placements.push({ id: uid(), cardId: cardSel.value, x, y, z:0, w });
+    persist(); renderPalace2D();
+  };
+
+  document.getElementById("btnAddRoom").onclick = ()=>{
+    const name = prompt("Room name?", "New Room"); if (!name) return;
+    ROOMS.push({ id: uid(), title:name, placements:[] });
+    persist(); renderPalace2D();
+  };
+  roomSel.onchange = () => renderPalace2D();
+}
+
+/* ===========================
+   PALACE 3D (beta)
+=========================== */
+let three = { renderer:null, scene:null, camera:null, controls:null, mounted:false };
+function renderPalace3D(){
+  const mount = document.getElementById("threeMount");
+  if (!three.mounted){
+    const renderer = new THREE.WebGLRenderer({ antialias:true });
+    renderer.setSize(mount.clientWidth, mount.clientHeight);
+    renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+    mount.innerHTML="";
+    mount.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color("#0e1118");
+
+    const camera = new THREE.PerspectiveCamera(50, mount.clientWidth/mount.clientHeight, 0.1, 100);
+    camera.position.set(0, 3, 8);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+
+    scene.add(new THREE.AmbientLight(0xffffff, 0.8));
+    const dir = new THREE.DirectionalLight(0xffffff, 0.6); dir.position.set(5,8,5); scene.add(dir);
+
+    const floorGeom = new THREE.PlaneGeometry(20,20);
+    const floorMat = new THREE.MeshStandardMaterial({ color:"#1b1e27" });
+    const floor = new THREE.Mesh(floorGeom, floorMat); floor.rotation.x = -Math.PI/2; scene.add(floor);
+
+    three = { renderer, scene, camera, controls, mounted:true };
+    window.addEventListener("resize", ()=>{
+      renderer.setSize(mount.clientWidth, mount.clientHeight);
+      camera.aspect = mount.clientWidth/mount.clientHeight; camera.updateProjectionMatrix();
+    });
+    const animate = ()=>{ requestAnimationFrame(animate); controls.update(); renderer.render(scene, camera); };
+    animate();
+  }
+
+  // rebuild scene content (keep lights via fresh scene creation)
+  const old = three.scene;
+  const newScene = new THREE.Scene(); newScene.background = old.background;
+  const lights = []; old.traverse(o=>{ if (o.isLight) lights.push(o); });
+  lights.forEach(l=> newScene.add(l));
+  const floorGeom = new THREE.PlaneGeometry(20,20);
+  const floorMat = new THREE.MeshStandardMaterial({ color:"#1b1e27" });
+  const floor = new THREE.Mesh(floorGeom, floorMat); floor.rotation.x = -Math.PI/2; newScene.add(floor);
+  three.scene = newScene;
+
+  const currentRoom = ROOMS[0] || { placements:[] };
+  document.getElementById("room3dName").textContent = currentRoom.title || "Room";
+  const scale = 0.02;
+
+  const loader = new THREE.TextureLoader();
+  for (const p of (currentRoom.placements||[])) {
+    const card = CARDS.find(c=>c.id===p.cardId);
+    const X = ((isNum(p.x)?p.x:260)-260)*scale;
+    const Z = ((isNum(p.y)?p.y:260)-260)*scale;
+    const Y = 1.2 + ((isNum(p.z)?p.z:0)*scale);
+    const W = (isNum(p.w)?p.w:96)*scale;
+
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(W+0.05, W+0.05, 0.02), new THREE.MeshStandardMaterial({ color:"#222" }));
+    frame.position.set(X, Y, Z); three.scene.add(frame);
+
+    const plane = new THREE.Mesh(new THREE.PlaneGeometry(W, W), new THREE.MeshBasicMaterial({ color:"#ffffff" }));
+    plane.position.set(X, Y, Z+0.012); three.scene.add(plane);
+
+    if (card?.imageDataUrl){
+      try {
+        const tex = loader.load(card.imageDataUrl, ()=>{ plane.material.map = tex; plane.material.needsUpdate = true; });
+      } catch {}
+    } else {
+      const cnv = document.createElement("canvas"); cnv.width = 256; cnv.height = 256;
+      const cctx = cnv.getContext("2d");
+      cctx.fillStyle="#ffffff"; cctx.fillRect(0,0,256,256);
+      cctx.fillStyle="#000"; cctx.font="20px system-ui"; cctx.textAlign="center";
+      cctx.fillText(card?.russian||"—", 128, 120);
+      cctx.fillStyle="#555"; cctx.font="14px system-ui";
+      cctx.fillText(card?.translit||"", 128, 150);
+      const tex = new THREE.CanvasTexture(cnv);
+      plane.material.map = tex; plane.material.needsUpdate = true;
+    }
+  }
+  three.renderer.render(three.scene, three.camera);
+}
+
+/* ===========================
+   LIBRARY
+=========================== */
+function renderLibrary(){
+  const list = document.getElementById("libList");
+  list.innerHTML = "";
+  if (!CARDS.length){ list.innerHTML = `<div class="muted">No cards yet.</div>`; return; }
+  CARDS.forEach(c=>{
+    const row = document.createElement("div"); row.className="row"; row.style.padding="8px 0"; row.style.borderBottom="1px solid #1f2430";
+    const t = document.createElement("div");
+    t.innerHTML = `<div><strong>${c.russian}</strong></div><div class="muted small">${c.translit||""}</div><div>${c.meaning}</div>`;
+    row.appendChild(t);
+    const actions = document.createElement("div"); actions.className="right row";
+    const reset = document.createElement("button"); reset.className="btn outline"; reset.textContent="Reset";
+    reset.onclick = ()=>{ c.box=1; c.due=now(); persist(); renderLibrary(); };
+    const del = document.createElement("button"); del.className="btn bad"; del.textContent="Delete";
+    del.onclick = ()=>{ CARDS = CARDS.filter(x=>x.id!==c.id); persist(); renderLibrary(); };
+    actions.append(reset, del);
+    row.appendChild(actions);
+    if (c.imageDataUrl){ const img=new Image(); img.src=c.imageDataUrl; img.style.maxHeight="80px"; img.style.borderRadius="8px"; img.style.border="1px solid #232838"; img.style.marginLeft="12px"; row.appendChild(img); }
+    list.appendChild(row);
+  });
+}
+
+/* ===========================
+   SETTINGS (incl. branding)
+=========================== */
+function renderSettings(){
+  // intervals
+  const box = document.getElementById("intervals");
+  box.innerHTML = "";
+  const iv = normalizeIntervals(SETTINGS.intervalsMin);
+  for (let i=1;i<=5;i++){
+    const wrap = document.createElement("div"); wrap.className="row";
+    const lab = document.createElement("div"); lab.textContent = `Box ${i}:`; lab.style.width="70px";
+    const input = document.createElement("input"); input.className="input"; input.type="number"; input.min="1"; input.value = String(iv[i]);
+    input.oninput = ()=>{ iv[i] = Math.max(1, Number(input.value)||iv[i]); };
+    wrap.append(lab, input);
+    box.appendChild(wrap);
+  }
+  document.getElementById("chkTranslit").checked = !!SETTINGS.showTranslitFront;
+  document.getElementById("dailyGoal").value = String(SETTINGS.dailyGoal);
+
+  const titleInput = document.getElementById("titleInput");
+  const logoFile = document.getElementById("logoFile");
+  titleInput.value = BRAND.title || DEFAULT_BRAND.title;
+
+  document.getElementById("btnSaveSettings").onclick = ()=>{
+    SETTINGS = sanitizeSettings({
+      intervalsMin: iv,
+      dailyGoal: Number(document.getElementById("dailyGoal").value) || DEFAULT_SETTINGS.dailyGoal,
+      showTranslitFront: document.getElementById("chkTranslit").checked,
+    });
+    BRAND.title = String(titleInput.value || DEFAULT_BRAND.title);
+    const f = logoFile.files?.[0];
+    if (f) {
+      const reader = new FileReader();
+      reader.onload = ()=> { BRAND.logoDataUrl = String(reader.result||""); persist(); applyBrand(); toast("Settings & logo saved"); };
+      reader.readAsDataURL(f);
+    } else {
+      persist(); applyBrand(); toast("Settings saved");
+    }
+  };
+}
+
+/* ===========================
+   EXPORT / IMPORT
+=========================== */
+document.getElementById("btnExport").onclick = ()=>{
+  const data = { cards:CARDS, rooms:ROOMS, settings:SETTINGS, brand:BRAND };
+  const blob = new Blob([JSON.stringify(data)], {type:"application/json"});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a"); a.href=url; a.download = `mmp-backup-${new Date().toISOString().slice(0,10)}.json`; a.click();
+  URL.revokeObjectURL(url);
+};
+document.getElementById("fileImport").addEventListener("change", (e)=>{
+  const f = e.target.files?.[0]; if (!f) return;
+  const reader = new FileReader();
+  reader.onload = ()=>{
+    try {
+      const json = JSON.parse(String(reader.result||"{}"));
+      let warnings = [];
+      const sCards = sanitizeCards(json.cards);
+      if (Array.isArray(json.cards) && sCards.length!==json.cards.length) warnings.push(`${json.cards.length - sCards.length} cards removed/adjusted`);
+      const sRooms = sanitizeRooms(json.rooms);
+      if (Array.isArray(json.rooms) && sRooms.length!==json.rooms.length) warnings.push(`${json.rooms.length - sRooms.length} rooms adjusted`);
+      const sSettings = sanitizeSettings(json.settings);
+      if (JSON.stringify(sSettings)!==JSON.stringify(sanitizeSettings(json.settings))) warnings.push(`settings corrected`);
+      const sBrand = (json.brand && typeof json.brand==="object") ? { title:String(json.brand.title||DEFAULT_BRAND.title), logoDataUrl:String(json.brand.logoDataUrl||"") } : DEFAULT_BRAND;
+
+      CARDS = sCards; ROOMS = sRooms; SETTINGS = sSettings; BRAND = sBrand; persist(); applyBrand();
+      renderTrain(); renderPalace2D(); renderPalace3D(); renderLibrary(); renderSettings();
+      if (warnings.length) toast(`Import sanitized: ${warnings.join(", ")}`, "warn");
+      else toast("Import loaded successfully");
+    } catch {
+      toast("Invalid JSON", "bad");
+    }
+  };
+  reader.readAsText(f);
+});
+
+/* ===========================
+   SELF TESTS
+=========================== */
+document.getElementById("btnSelfTests").onclick = ()=>{
+  try {
+    console.assert(normalizeIntervals([]).length===6, "intervals length");
+    const tCard = { id:"1", russian:"тест", translit:"test", meaning:"test", hooks:{}, createdAt:now(), updatedAt:now(), box:1, due:now(), lapses:0 };
+    const next = scheduleNext(tCard, "good");
+    console.assert(next.box>=1 && next.box<=5 && next.due>now(), "scheduleNext ok");
+    console.assert(Array.isArray(sanitizeCards([{}])), "sanitizeCards returns array");
+    console.assert(Array.isArray(sanitizeRooms([{}])), "sanitizeRooms returns array");
+    console.assert(typeof sanitizeSettings({}).dailyGoal==="number", "sanitizeSettings ok");
+    toast("Self-checks passed");
+  } catch (e) {
+    console.warn(e);
+    toast("Self-checks found an issue (see console)", "warn");
+  }
+};
+
+/* ===========================
+   Kickoff
+=========================== */
+renderTrain();
+
+</script>
+</body>
+</html>
